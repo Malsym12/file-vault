@@ -65,7 +65,7 @@ button:focus-visible,input:focus-visible,a:focus-visible,.drop:focus-visible{out
 
 <div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload files">
   <b>Drop files here</b>
-  <div class="sub">Any file type · up to 50 MB each</div>
+  <div class="sub">Any file type · big files are split automatically</div>
   <button class="pick" id="pick" type="button">Choose files</button>
   <input type="file" id="fi" multiple hidden>
 </div>
@@ -84,7 +84,7 @@ const SUPABASE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZ
 const BUCKET = 'vault';
 /* ============================================== */
 
-const LIMIT=1024**3, MAXF=50*1024**2;
+window.VAULT={url:SUPABASE_URL,key:SUPABASE_KEY,bucket:BUCKET};}if(0){
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
@@ -184,5 +184,5 @@ $('list').addEventListener('click',async e=>{
 });
 }
 </script>
-</body>
+<script src="app.js"></script></body>
 </html>
