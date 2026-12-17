@@ -65,7 +65,7 @@ const dur=s=>!isFinite(s)||s<0?'':s<60?Math.ceil(s)+' s left':s<3600?Math.ceil(s
 function putObject(key,blob,type,onProg){
   return new Promise((res,rej)=>{
     const up=new tus.Upload(blob,{
-      endpoint:SUPABASE_URL.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable',
+      endpoint:SUPABASE_URL+'/storage/v1/upload/resumable',
       retryDelays:[0,3000,5000,10000,20000],
       headers:{authorization:'Bearer '+SUPABASE_KEY,apikey:SUPABASE_KEY,'x-upsert':'false'},
       uploadDataDuringCreation:true,
