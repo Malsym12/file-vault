@@ -1,25 +1,20 @@
 {
 const SUPABASE_URL=window.VAULT.url, SUPABASE_KEY=window.VAULT.key, BUCKET=window.VAULT.bucket;
-const LIMIT=1024**3, PART=45*1024**2;
+const LIMIT=1024**3, MAXF=50*1024**2;
 const $=i=>document.getElementById(i);
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
 const ext=n=>(n.includes('.')?n.split('.').pop():'').toLowerCase();
 const show=k=>k.replace(/^\d{13}-/,'');
-const PRE=/^(.*)\.__p(\d{3})of(\d{3})$/;
 const IMG=/^(png|jpe?g|gif|webp|svg|avif)$/;
 let files=[], confirmKey=null, sb=null, busy=false;
 
 $('ticks').innerHTML=Array.from({length:21},()=>'<i></i>').join('');
 
-if(SUPABASE_URL.includes('YOUR-PROJECT')){
-  $('list').innerHTML='<div class="empty">Setup needed: open this file in a text editor and paste your Supabase URL and key near the bottom.</div>';
-}else{
-  sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
-  load();
-  setInterval(()=>{if(!busy)load()},10000);
-  document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load()});
-}
+sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+load();
+setInterval(()=>{if(!busy)load()},10000);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)load()});
 
 const pub=(k,dl)=>sb.storage.from(BUCKET).getPublicUrl(k,dl?{download:show(k)}:undefined).data.publicUrl;
 
@@ -32,20 +27,9 @@ function meter(){
 }
 
 async function load(){
-  const {data,error}=await sb.storage.from(BUCKET).list('',{limit:1000,sortBy:{column:'name',order:'asc'}});
+  const {data,error}=await sb.storage.from(BUCKET).list('',{limit:1000,sortBy:{column:'created_at',order:'desc'}});
   if(error){$('list').innerHTML='<div class="empty">Could not reach storage: '+esc(error.message)+'</div>';return}
-  const map=new Map();
-  for(const o of (data||[])){
-    if(!o.id||o.name==='.emptyFolderPlaceholder')continue;
-    const m=o.name.match(PRE), size=o.metadata?.size||0;
-    if(m){
-      let g=map.get(m[1]);
-      if(!g){g={key:m[1],size:0,at:o.created_at,parts:[],n:+m[3]};map.set(m[1],g)}
-      g.parts.push(o.name);g.size+=size;
-    }else map.set(o.name,{key:o.name,size,at:o.created_at,parts:null});
-  }
-  for(const g of map.values())if(g.parts)g.parts.sort();
-  files=[...map.values()].sort((a,b)=>String(b.at).localeCompare(String(a.at)));
+  files=(data||[]).filter(o=>o.id&&o.name!=='.emptyFolderPlaceholder').map(o=>({key:o.name,size:o.metadata?.size||0,at:o.created_at}));
   render();
 }
 
@@ -58,15 +42,12 @@ function render(){
   if(!rows.length){$('list').innerHTML='<div class="empty">No files match “'+esc(term)+'”.</div>';return}
   $('list').innerHTML=rows.map(f=>{
     const n=show(f.key),e=ext(n),d=f.at?new Date(f.at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
-    const broken=f.parts&&f.parts.length<f.n;
     const k=esc(f.key);
-    let acts;
-    if(confirmKey===f.key)acts='<button class="yes" data-do="yes" data-k="'+k+'">Delete for good</button><button data-do="no">Cancel</button>';
-    else if(f.parts)acts=(broken?'':'<button data-do="get" data-k="'+k+'">Download</button>')+'<button class="del" data-do="del" data-k="'+k+'">Delete</button>';
-    else acts='<a href="'+esc(pub(f.key))+'" target="_blank" rel="noopener">Open</a><a href="'+esc(pub(f.key,true))+'">Download</a><button class="del" data-do="del" data-k="'+k+'">Delete</button>';
-    const note=broken?' · incomplete upload ('+f.parts.length+'/'+f.n+' parts)':'';
-    return '<div class="f"><div class="th">'+(!f.parts&&IMG.test(e)?'<img loading="lazy" alt="" src="'+esc(pub(f.key))+'">':esc(e.slice(0,4).toUpperCase()||'FILE'))+'</div>'+
-      '<div><div class="name" title="'+esc(n)+'">'+esc(n)+'</div><div class="meta">'+fmt(f.size)+(d?' · '+esc(d):'')+esc(note)+'</div></div>'+
+    const acts=confirmKey===f.key
+      ?'<button class="yes" data-do="yes" data-k="'+k+'">Delete for good</button><button data-do="no">Cancel</button>'
+      :'<a href="'+esc(pub(f.key))+'" target="_blank" rel="noopener">Open</a><a href="'+esc(pub(f.key,true))+'">Download</a><button class="del" data-do="del" data-k="'+k+'">Delete</button>';
+    return '<div class="f"><div class="th">'+(IMG.test(e)?'<img loading="lazy" alt="" src="'+esc(pub(f.key))+'">':esc(e.slice(0,4).toUpperCase()||'FILE'))+'</div>'+
+      '<div><div class="name" title="'+esc(n)+'">'+esc(n)+'</div><div class="meta">'+fmt(f.size)+(d?' · '+esc(d):'')+'</div></div>'+
       '<div class="acts">'+acts+'</div></div>';
   }).join('');
 }
@@ -90,66 +71,34 @@ function putObject(key,blob,type,onProg){
     x.setRequestHeader('x-upsert','false');
     x.setRequestHeader('Content-Type',type||'application/octet-stream');
     x.upload.onprogress=e=>{if(e.lengthComputable)onProg(e.loaded)};
-    x.onload=()=>{if(x.status>=200&&x.status<300){onProg(blob.size);res()}else{let m='HTTP '+x.status;try{m=JSON.parse(x.responseText).message||m}catch(_){}if(x.status===409||/exist/i.test(m)){onProg(blob.size);res()}else rej(new Error(m))}};
+    x.onload=()=>{if(x.status>=200&&x.status<300){onProg(blob.size);res()}else{let m='HTTP '+x.status;try{m=JSON.parse(x.responseText).message||m}catch(_){}rej(new Error(m))}};
     x.onerror=()=>rej(new Error('network error'));
     x.send(blob);
   });
 }
 
 async function upload(list){
-  if(!sb)return;
   busy=true;
   for(const file of list){
     const el=qItem(file.name);
     if(!file.size){qDone(el,false,'Empty file');continue}
+    if(file.size>MAXF){qDone(el,false,'Too big ('+fmt(file.size)+'). Max 50 MB per file.');continue}
     if(used()+file.size>LIMIT){qDone(el,false,'Not enough space ('+fmt(Math.max(0,LIMIT-used()))+' free)');continue}
-    const base=Date.now()+'-'+file.name.replace(/[^\w.\-]+/g,'_');
-    const n=file.size<=PART?1:Math.ceil(file.size/PART),pad=x=>String(x).padStart(3,'0');
-    const t0=performance.now();let done=0,failed=null;
-    const tick=(i,loaded)=>{
-      const sent=done+loaded,frac=sent/file.size,secs=(performance.now()-t0)/1000,rate=sent/Math.max(secs,0.5);
+    const key=Date.now()+'-'+file.name.replace(/[^\w.\-]+/g,'_');
+    const t0=performance.now();
+    const tick=sent=>{
+      const frac=sent/file.size,rate=sent/Math.max((performance.now()-t0)/1000,0.5);
       qBar(el,frac);
-      qSay(el,Math.floor(frac*100)+'% · '+fmt(sent)+' of '+fmt(file.size)+(n>1?' · part '+(i+1)+'/'+n:'')+(sent>0&&frac<1?' · '+dur((file.size-sent)/rate):''));
+      qSay(el,Math.floor(frac*100)+'% · '+fmt(sent)+' of '+fmt(file.size)+(sent>0&&frac<1?' · '+dur((file.size-sent)/rate):''));
     };
-    tick(0,0);
-    for(let i=0;i<n;i++){
-      const chunk=n===1?file:file.slice(i*PART,Math.min(file.size,(i+1)*PART));
-      const key=n===1?base:base+'.__p'+pad(i+1)+'of'+pad(n);
-      const type=n===1?(file.type||'application/octet-stream'):'application/octet-stream';
-      let tries=0;
-      while(true){
-        try{await putObject(key,chunk,type,l=>tick(i,l));break}
-        catch(err){if(++tries>=3){failed=err.message;break}qSay(el,'Retrying part '+(i+1)+'…');await new Promise(r=>setTimeout(r,2000))}
-      }
-      if(failed)break;
-      done+=chunk.size;
-    }
-    if(failed){qDone(el,false,'Failed: '+failed+(n>1?'. Delete the incomplete file and try again.':''));await load();continue}
+    tick(0);
+    try{await putObject(key,file,file.type,tick)}
+    catch(err){qDone(el,false,'Failed: '+err.message);continue}
     await load();
     qBar(el,1);
     qDone(el,true,'Saved · '+fmt(file.size));
   }
   busy=false;
-}
-
-async function getBig(f,btn){
-  busy=true;
-  const old=btn.textContent;btn.disabled=true;
-  try{
-    const blobs=[];
-    for(let i=0;i<f.parts.length;i++){
-      btn.textContent='Part '+(i+1)+'/'+f.parts.length+'…';
-      const res=await fetch(pub(f.parts[i]));
-      if(!res.ok)throw new Error('part '+(i+1));
-      blobs.push(await res.blob());
-    }
-    btn.textContent='Saving…';
-    const url=URL.createObjectURL(new Blob(blobs));
-    const a=document.createElement('a');a.href=url;a.download=show(f.key);document.body.appendChild(a);a.click();a.remove();
-    setTimeout(()=>URL.revokeObjectURL(url),60000);
-    btn.textContent=old;
-  }catch(err){btn.textContent='Retry download'}
-  btn.disabled=false;busy=false;
 }
 
 $('pick').addEventListener('click',e=>{e.stopPropagation();$('fi').click()});
@@ -163,13 +112,12 @@ $('q').addEventListener('input',render);
 
 $('list').addEventListener('click',async e=>{
   const b=e.target.closest('button[data-do]');if(!b)return;
-  const act=b.dataset.do,k=b.dataset.k,f=files.find(x=>x.key===k);
-  if(act==='get'&&f){getBig(f,b);return}
+  const act=b.dataset.do,k=b.dataset.k;
   if(act==='del'){confirmKey=k;render();return}
   if(act==='no'){confirmKey=null;render();return}
-  if(act==='yes'&&f){
+  if(act==='yes'){
     b.disabled=true;b.textContent='Deleting…';
-    const {error}=await sb.storage.from(BUCKET).remove(f.parts||[f.key]);
+    const {error}=await sb.storage.from(BUCKET).remove([k]);
     if(error){b.disabled=false;b.textContent='Retry delete';return}
     files=files.filter(x=>x.key!==k);confirmKey=null;render();
   }
