@@ -1,0 +1,22 @@
+<!DOCTYPE html><html><head><meta charset="utf-8"><title>Upload test</title></head><body style="font:14px monospace;padding:12px">
+<pre id="o">running…</pre>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tus-js-client@4.2.3/dist/tus.min.js"></script>
+<script>
+(async()=>{
+const o=document.getElementById('o');const log=s=>{o.textContent+='\n'+s};
+const html=await (await fetch('/?t='+Date.now())).text();
+const URL_=html.match(/SUPABASE_URL = '([^']+)'/)[1], KEY=html.match(/SUPABASE_KEY = '([^']+)'/)[1];
+const sb=supabase.createClient(URL_,KEY);
+const mk=n=>new Blob([new Uint8Array(n).fill(65)],{type:'application/octet-stream'});
+const tusUp=(blob,key)=>new Promise(res=>{const u=new tus.Upload(blob,{endpoint:URL_+'/storage/v1/upload/resumable',retryDelays:[],headers:{authorization:'Bearer '+KEY,apikey:KEY,'x-upsert':'false'},uploadDataDuringCreation:true,removeFingerprintOnSuccess:true,metadata:{bucketName:'vault',objectName:key,contentType:'application/octet-stream',cacheControl:'3600'},chunkSize:6*1024*1024,onError:e=>{let m=String(e&&e.message||e);const r=e&&e.originalResponse;if(r){m+=' | status '+r.getStatus()+' body '+r.getBody()}res('ERROR '+m)},onSuccess:()=>res('OK')});u.start()});
+const xhrUp=(blob,key)=>new Promise(res=>{const x=new XMLHttpRequest();x.open('POST',URL_+'/storage/v1/object/vault/'+key);x.setRequestHeader('Authorization','Bearer '+KEY);x.setRequestHeader('apikey',KEY);x.setRequestHeader('Content-Type','application/octet-stream');x.onload=()=>res('HTTP '+x.status+' '+x.responseText.slice(0,200));x.onerror=()=>res('network error');x.send(blob)});
+const keys=[];
+for(const [label,size] of [['1 MB',1<<20],['8 MB',8<<20],['20 MB',20<<20]]){
+  const k1='_test_tus_'+size+'_'+Date.now();keys.push(k1);log('TUS '+label+': '+await tusUp(mk(size),k1));
+  const k2='_test_std_'+size+'_'+Date.now();keys.push(k2);log('STD '+label+': '+await xhrUp(mk(size),k2));
+}
+const r=await sb.storage.from('vault').remove(keys);log('cleanup: '+(r.error?r.error.message:'removed '+(r.data||[]).length));
+log('DONE');
+})().catch(e=>{document.getElementById('o').textContent+='\nFATAL '+e});
+</script></body></html>
