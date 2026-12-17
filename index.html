@@ -1,0 +1,188 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>File vault</title>
+<link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#e9eaec,#141517);--card:light-dark(#f6f6f7,#1d1e21);--ink:light-dark(#111,#eceef0);--mute:light-dark(#5d6168,#9a9ea6);--line:light-dark(#cfd1d5,#2d2f33);--acc:#ff4f00;--bad:light-dark(#c4210c,#ff7b62)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Geist,system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:1040px;margin:0 auto;padding:28px 18px 60px}
+h1{font-size:clamp(32px,6vw,48px);line-height:1.05;font-weight:600;margin:0;letter-spacing:-.02em}
+button,input{font:inherit;color:inherit}
+button{min-height:44px;border-radius:10px;border:1px solid var(--line);background:var(--card);padding:0 16px;cursor:pointer}
+button:focus-visible,input:focus-visible,a:focus-visible,.drop:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.top{display:flex;justify-content:space-between;align-items:flex-end;gap:16px;flex-wrap:wrap}
+.read{text-align:right}
+.big{font-size:clamp(36px,8vw,64px);font-weight:500;line-height:1;font-variant-numeric:tabular-nums}
+.big small{font-size:.4em;color:var(--mute);font-weight:400}
+.sub{color:var(--mute);font-size:14px}
+.scale{position:relative;margin:26px 0 6px;height:64px;border-bottom:2px solid var(--ink)}
+.ticks{position:absolute;inset:0;display:flex;justify-content:space-between;align-items:flex-end}
+.ticks i{width:1px;background:var(--ink);height:12px;opacity:.55}
+.ticks i:nth-child(5n+1){height:26px;opacity:1}
+.fill{position:absolute;left:0;bottom:0;height:34px;background:var(--acc);width:0;transition:width .5s;border-radius:4px 4px 0 0}
+.ptr{position:absolute;bottom:-2px;width:3px;height:64px;background:var(--acc);left:0;transition:left .5s}
+.lbl{display:flex;justify-content:space-between;font-size:13px;color:var(--mute);font-variant-numeric:tabular-nums}
+.drop{margin-top:28px;border:2px dashed var(--line);border-radius:16px;background:var(--card);padding:28px 18px;text-align:center;cursor:pointer;transition:border-color .2s,background .2s}
+.drop.on{border-color:var(--acc)}
+.drop b{display:block;font-size:20px;font-weight:600}
+.pick{margin-top:14px;background:var(--ink);color:var(--bg);border-color:var(--ink);font-weight:500}
+.queue{margin-top:12px;display:grid;gap:6px}
+.q{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;font-size:14px;background:var(--card);border-radius:10px;padding:8px 12px}
+.q .bar{grid-column:1/-1;height:4px;background:var(--line);border-radius:4px;overflow:hidden}
+.q .bar i{display:block;height:100%;width:30%;background:var(--acc);animation:slide 1.1s infinite ease-in-out}
+.q.err{color:var(--bad)}.q.err .bar,.q.ok .bar{display:none}
+@keyframes slide{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
+.name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar2{display:flex;gap:10px;align-items:center;margin:30px 0 12px;flex-wrap:wrap}
+.bar2 h2{font-size:20px;margin:0;flex:1;font-weight:600}
+.search{min-height:44px;font-size:16px;border:1px solid var(--line);border-radius:10px;padding:0 14px;background:var(--card);width:min(100%,280px)}
+.list{display:grid;gap:8px}
+.f{display:grid;grid-template-columns:56px minmax(0,1fr) auto;gap:14px;align-items:center;background:var(--card);border-radius:14px;padding:10px 12px}
+.th{width:56px;height:56px;border-radius:10px;background:var(--line);display:grid;place-items:center;font-size:12px;font-weight:600;color:var(--mute);overflow:hidden}
+.th img{width:100%;height:100%;object-fit:cover}
+.meta{font-size:13px;color:var(--mute)}
+.acts{display:flex;gap:6px;flex-wrap:wrap}
+.acts a,.acts button{min-height:40px;display:inline-flex;align-items:center;padding:0 12px;border-radius:10px;border:1px solid var(--line);text-decoration:none;color:inherit;font-size:14px;background:transparent}
+.acts .del{color:var(--bad)}
+.acts .yes{background:var(--bad);border-color:var(--bad);color:#fff}
+.empty{text-align:center;padding:40px 10px;color:var(--mute)}
+@media(max-width:560px){.f{grid-template-columns:48px minmax(0,1fr)}.th{width:48px;height:48px}.acts{grid-column:1/-1}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header class="top">
+  <div><h1>File vault</h1><div class="sub">Shared storage, up to 1 GB</div></div>
+  <div class="read"><div class="big" id="used">0 <small>MB</small></div><div class="sub" id="left">of 1 GB · loading…</div></div>
+</header>
+<div class="scale" aria-hidden="true"><div class="ticks" id="ticks"></div><div class="fill" id="fill"></div><div class="ptr" id="ptr"></div></div>
+<div class="lbl"><span>0</span><span>250 MB</span><span>500 MB</span><span>750 MB</span><span>1 GB</span></div>
+
+<div class="drop" id="drop" tabindex="0" role="button" aria-label="Upload files">
+  <b>Drop files here</b>
+  <div class="sub">Any file type · up to 50 MB each</div>
+  <button class="pick" id="pick" type="button">Choose files</button>
+  <input type="file" id="fi" multiple hidden>
+</div>
+<div class="queue" id="queue"></div>
+
+<div class="bar2"><h2 id="count">Files</h2><input class="search" id="q" type="search" placeholder="Search files" aria-label="Search files"></div>
+<div class="list" id="list"><div class="empty">Connecting…</div></div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script>
+{
+/* ====== PASTE YOUR SUPABASE DETAILS HERE ====== */
+const SUPABASE_URL = 'https://ozscgrluzwmokvyepyuf.supabase.co';
+const SUPABASE_KEY = 'PASTE-KEY-HERE';
+const BUCKET = 'vault';
+/* ============================================== */
+
+const LIMIT=1024**3, MAXF=50*1024**2;
+const $=i=>document.getElementById(i);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(1)+' KB':b<1073741824?(b/1048576).toFixed(1)+' MB':(b/1073741824).toFixed(2)+' GB';
+const ext=n=>(n.includes('.')?n.split('.').pop():'').toLowerCase();
+const show=k=>k.replace(/^\d{13}-/,'');
+const IMG=/^(png|jpe?g|gif|webp|svg|avif)$/;
+let files=[], confirmKey=null, sb=null;
+
+$('ticks').innerHTML=Array.from({length:21},()=>'<i></i>').join('');
+
+if(SUPABASE_URL.includes('YOUR-PROJECT')){
+  $('list').innerHTML='<div class="empty">Setup needed: open this file in a text editor and paste your Supabase URL and key near the bottom.</div>';
+}else{
+  sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
+  load();
+  setInterval(load,10000);
+  document.addEventListener('visibilitychange',()=>{if(!document.hidden)load()});
+}
+
+const pub=(k,dl)=>sb.storage.from(BUCKET).getPublicUrl(k,dl?{download:show(k)}:undefined).data.publicUrl;
+
+function used(){return files.reduce((s,f)=>s+f.size,0)}
+function meter(){
+  const u=used(),pct=Math.min(100,u/LIMIT*100),mb=u/1048576;
+  $('used').innerHTML=(mb<10?mb.toFixed(1):Math.round(mb))+' <small>MB</small>';
+  $('left').textContent=fmt(Math.max(0,LIMIT-u))+' free of 1 GB';
+  $('fill').style.width=pct+'%';$('ptr').style.left='calc('+pct+'% - 1px)';
+}
+
+async function load(){
+  const {data,error}=await sb.storage.from(BUCKET).list('',{limit:1000,sortBy:{column:'created_at',order:'desc'}});
+  if(error){$('list').innerHTML='<div class="empty">Could not reach storage: '+esc(error.message)+'</div>';return}
+  files=(data||[]).filter(o=>o.id&&o.name!=='.emptyFolderPlaceholder').map(o=>({key:o.name,size:o.metadata?.size||0,at:o.created_at}));
+  render();
+}
+
+function render(){
+  meter();
+  const term=$('q').value.trim().toLowerCase();
+  const rows=files.filter(f=>!term||show(f.key).toLowerCase().includes(term));
+  $('count').textContent=files.length?files.length+(files.length===1?' file':' files'):'Files';
+  if(!files.length){$('list').innerHTML='<div class="empty">No files yet. Drop something above to get started.</div>';return}
+  if(!rows.length){$('list').innerHTML='<div class="empty">No files match “'+esc(term)+'”.</div>';return}
+  $('list').innerHTML=rows.map(f=>{
+    const n=show(f.key),e=ext(n),d=f.at?new Date(f.at).toLocaleDateString(undefined,{day:'numeric',month:'short',year:'numeric'}):'';
+    const acts=confirmKey===f.key
+      ?'<button class="yes" data-do="yes" data-k="'+esc(f.key)+'">Delete for good</button><button data-do="no">Cancel</button>'
+      :'<a href="'+esc(pub(f.key))+'" target="_blank" rel="noopener">Open</a><a href="'+esc(pub(f.key,true))+'">Download</a><button class="del" data-do="del" data-k="'+esc(f.key)+'">Delete</button>';
+    return '<div class="f"><div class="th">'+(IMG.test(e)?'<img loading="lazy" alt="" src="'+esc(pub(f.key))+'">':esc(e.slice(0,4).toUpperCase()||'FILE'))+'</div>'+
+      '<div><div class="name" title="'+esc(n)+'">'+esc(n)+'</div><div class="meta">'+fmt(f.size)+(d?' · '+esc(d):'')+'</div></div>'+
+      '<div class="acts">'+acts+'</div></div>';
+  }).join('');
+}
+
+function qItem(name){
+  const el=document.createElement('div');el.className='q';
+  el.innerHTML='<span class="name"></span><span class="st">Uploading…</span><div class="bar"><i></i></div>';
+  el.querySelector('.name').textContent=name;$('queue').prepend(el);return el;
+}
+function qDone(el,ok,msg){el.classList.add(ok?'ok':'err');el.querySelector('.st').textContent=msg;if(ok)setTimeout(()=>el.remove(),3000)}
+
+async function upload(list){
+  if(!sb)return;
+  for(const file of list){
+    const el=qItem(file.name);
+    if(!file.size){qDone(el,false,'Empty file');continue}
+    if(file.size>MAXF){qDone(el,false,'Over 50 MB');continue}
+    if(used()+file.size>LIMIT){qDone(el,false,'Not enough space');continue}
+    const key=Date.now()+'-'+file.name.replace(/[^\w.\-]+/g,'_');
+    const {error}=await sb.storage.from(BUCKET).upload(key,file,{contentType:file.type||'application/octet-stream'});
+    if(error){qDone(el,false,'Failed: '+error.message);continue}
+    files.unshift({key,size:file.size,at:new Date().toISOString()});render();
+    qDone(el,true,'Saved');
+  }
+}
+
+$('pick').addEventListener('click',e=>{e.stopPropagation();$('fi').click()});
+$('drop').addEventListener('click',()=>$('fi').click());
+$('drop').addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();$('fi').click()}});
+$('fi').addEventListener('change',e=>{upload([...e.target.files]);e.target.value=''});
+['dragenter','dragover'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.add('on')}));
+['dragleave','drop'].forEach(t=>$('drop').addEventListener(t,e=>{e.preventDefault();$('drop').classList.remove('on')}));
+$('drop').addEventListener('drop',e=>upload([...e.dataTransfer.files]));
+$('q').addEventListener('input',render);
+
+$('list').addEventListener('click',async e=>{
+  const b=e.target.closest('button[data-do]');if(!b)return;
+  const act=b.dataset.do,k=b.dataset.k;
+  if(act==='del'){confirmKey=k;render();return}
+  if(act==='no'){confirmKey=null;render();return}
+  if(act==='yes'){
+    b.disabled=true;b.textContent='Deleting…';
+    const {error}=await sb.storage.from(BUCKET).remove([k]);
+    if(error){b.disabled=false;b.textContent='Retry delete';return}
+    files=files.filter(f=>f.key!==k);confirmKey=null;render();
+  }
+});
+}
+</script>
+</body>
+</html>
