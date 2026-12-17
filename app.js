@@ -64,16 +64,19 @@ const dur=s=>!isFinite(s)||s<0?'':s<60?Math.ceil(s)+' s left':s<3600?Math.ceil(s
 
 function putObject(key,blob,type,onProg){
   return new Promise((res,rej)=>{
-    const x=new XMLHttpRequest();
-    x.open('POST',SUPABASE_URL+'/storage/v1/object/'+BUCKET+'/'+encodeURIComponent(key));
-    x.setRequestHeader('Authorization','Bearer '+SUPABASE_KEY);
-    x.setRequestHeader('apikey',SUPABASE_KEY);
-    x.setRequestHeader('x-upsert','false');
-    x.setRequestHeader('Content-Type',type||'application/octet-stream');
-    x.upload.onprogress=e=>{if(e.lengthComputable)onProg(e.loaded)};
-    x.onload=()=>{if(x.status>=200&&x.status<300){onProg(blob.size);res()}else{let m='HTTP '+x.status;try{m=JSON.parse(x.responseText).message||m}catch(_){}rej(new Error(m))}};
-    x.onerror=()=>rej(new Error('network error'));
-    x.send(blob);
+    const up=new tus.Upload(blob,{
+      endpoint:SUPABASE_URL.replace('.supabase.co','.storage.supabase.co')+'/storage/v1/upload/resumable',
+      retryDelays:[0,3000,5000,10000,20000],
+      headers:{authorization:'Bearer '+SUPABASE_KEY,apikey:SUPABASE_KEY,'x-upsert':'false'},
+      uploadDataDuringCreation:true,
+      removeFingerprintOnSuccess:true,
+      metadata:{bucketName:BUCKET,objectName:key,contentType:type||'application/octet-stream',cacheControl:'3600'},
+      chunkSize:6*1024*1024,
+      onProgress:(sent)=>onProg(sent),
+      onError:err=>{let m=String(err&&err.message||err);const r=err&&err.originalResponse;if(r){try{const j=JSON.parse(r.getBody());m=j.message||j.error||m}catch(_){}}rej(new Error(m.length>160?m.slice(0,160)+'…':m))},
+      onSuccess:()=>{onProg(blob.size);res()}
+    });
+    up.findPreviousUploads().then(p=>{if(p.length)up.resumeFromPreviousUpload(p[0]);up.start()});
   });
 }
 
