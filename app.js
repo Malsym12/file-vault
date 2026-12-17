@@ -73,11 +73,28 @@ function render(){
 
 function qItem(name){
   const el=document.createElement('div');el.className='q';
-  el.innerHTML='<span class="name"></span><span class="st">Uploading…</span><div class="bar"><i></i></div>';
+  el.innerHTML='<span class="name"></span><span class="st">Starting…</span><div class="bar"><i></i></div>';
   el.querySelector('.name').textContent=name;$('queue').prepend(el);return el;
 }
 const qSay=(el,msg)=>el.querySelector('.st').textContent=msg;
+function qBar(el,frac){const i=el.querySelector('.bar i');i.style.animation='none';i.style.transform='none';i.style.width=(Math.max(0,Math.min(1,frac))*100).toFixed(1)+'%'}
 function qDone(el,ok,msg){el.classList.add(ok?'ok':'err');qSay(el,msg);if(ok)setTimeout(()=>el.remove(),4000)}
+const dur=s=>!isFinite(s)||s<0?'':s<60?Math.ceil(s)+' s left':s<3600?Math.ceil(s/60)+' min left':(s/3600).toFixed(1)+' h left';
+
+function putObject(key,blob,type,onProg){
+  return new Promise((res,rej)=>{
+    const x=new XMLHttpRequest();
+    x.open('POST',SUPABASE_URL+'/storage/v1/object/'+BUCKET+'/'+encodeURIComponent(key));
+    x.setRequestHeader('Authorization','Bearer '+SUPABASE_KEY);
+    x.setRequestHeader('apikey',SUPABASE_KEY);
+    x.setRequestHeader('x-upsert','false');
+    x.setRequestHeader('Content-Type',type||'application/octet-stream');
+    x.upload.onprogress=e=>{if(e.lengthComputable)onProg(e.loaded)};
+    x.onload=()=>{if(x.status>=200&&x.status<300){onProg(blob.size);res()}else{let m='HTTP '+x.status;try{m=JSON.parse(x.responseText).message||m}catch(_){}if(x.status===409||/exist/i.test(m)){onProg(blob.size);res()}else rej(new Error(m))}};
+    x.onerror=()=>rej(new Error('network error'));
+    x.send(blob);
+  });
+}
 
 async function upload(list){
   if(!sb)return;
@@ -87,24 +104,30 @@ async function upload(list){
     if(!file.size){qDone(el,false,'Empty file');continue}
     if(used()+file.size>LIMIT){qDone(el,false,'Not enough space ('+fmt(Math.max(0,LIMIT-used()))+' free)');continue}
     const base=Date.now()+'-'+file.name.replace(/[^\w.\-]+/g,'_');
-    if(file.size<=PART){
-      const {error}=await sb.storage.from(BUCKET).upload(base,file,{contentType:file.type||'application/octet-stream'});
-      if(error){qDone(el,false,'Failed: '+error.message);continue}
-    }else{
-      const n=Math.ceil(file.size/PART),pad=x=>String(x).padStart(3,'0');
-      let failed=null;
-      for(let i=0;i<n;i++){
-        qSay(el,'Uploading part '+(i+1)+' of '+n+'…');
-        const chunk=file.slice(i*PART,Math.min(file.size,(i+1)*PART));
-        const key=base+'.__p'+pad(i+1)+'of'+pad(n);
-        let r=await sb.storage.from(BUCKET).upload(key,chunk,{contentType:'application/octet-stream'});
-        if(r.error)r=await sb.storage.from(BUCKET).upload(key,chunk,{contentType:'application/octet-stream',upsert:true});
-        if(r.error){failed=r.error.message;break}
+    const n=file.size<=PART?1:Math.ceil(file.size/PART),pad=x=>String(x).padStart(3,'0');
+    const t0=performance.now();let done=0,failed=null;
+    const tick=(i,loaded)=>{
+      const sent=done+loaded,frac=sent/file.size,secs=(performance.now()-t0)/1000,rate=sent/Math.max(secs,0.5);
+      qBar(el,frac);
+      qSay(el,Math.floor(frac*100)+'% · '+fmt(sent)+' of '+fmt(file.size)+(n>1?' · part '+(i+1)+'/'+n:'')+(sent>0&&frac<1?' · '+dur((file.size-sent)/rate):''));
+    };
+    tick(0,0);
+    for(let i=0;i<n;i++){
+      const chunk=n===1?file:file.slice(i*PART,Math.min(file.size,(i+1)*PART));
+      const key=n===1?base:base+'.__p'+pad(i+1)+'of'+pad(n);
+      const type=n===1?(file.type||'application/octet-stream'):'application/octet-stream';
+      let tries=0;
+      while(true){
+        try{await putObject(key,chunk,type,l=>tick(i,l));break}
+        catch(err){if(++tries>=3){failed=err.message;break}qSay(el,'Retrying part '+(i+1)+'…');await new Promise(r=>setTimeout(r,2000))}
       }
-      if(failed){qDone(el,false,'Failed: '+failed+'. Delete the incomplete file and try again.');await load();continue}
+      if(failed)break;
+      done+=chunk.size;
     }
+    if(failed){qDone(el,false,'Failed: '+failed+(n>1?'. Delete the incomplete file and try again.':''));await load();continue}
     await load();
-    qDone(el,true,'Saved');
+    qBar(el,1);
+    qDone(el,true,'Saved · '+fmt(file.size));
   }
   busy=false;
 }
